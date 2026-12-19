@@ -7,6 +7,7 @@ Every response has the same shape:
 
 import logging
 import os
+import sqlite3
 
 from flask import Flask, jsonify, request
 from flask_cors import CORS
@@ -72,6 +73,18 @@ def find_student(student_id):
     return get_db().execute("SELECT * FROM students WHERE id = ?", (student_id,)).fetchone()
 
 
+def usn_exists(usn, excluded_id=None):
+    db = get_db()
+    if excluded_id is None:
+        row = db.execute("SELECT 1 FROM students WHERE usn = ?", (usn,)).fetchone()
+    else:
+        row = db.execute(
+            "SELECT 1 FROM students WHERE usn = ? AND id != ?",
+            (usn, excluded_id),
+        ).fetchone()
+    return row is not None
+
+
 # ---------- request logging ----------
 
 @app.after_request
@@ -90,7 +103,7 @@ def health():
 
 @app.get("/api/students")
 def list_students():
-    branch = request.form.get("branch")
+    branch = request.args.get("branch")
     db = get_db()
     if branch:
         rows = db.execute(
@@ -119,12 +132,17 @@ def create_student():
     error = validate_student(student)
     if error:
         return fail(error, 400)
+    if usn_exists(student["usn"]):
+        return fail("This USN is already in use; the same USN is not valid", 400)
 
     db = get_db()
-    cursor = db.execute(
-        "INSERT INTO students (name, usn, branch, semester) VALUES (?, ?, ?, ?)",
-        (student["name"], student["usn"], student["branch"], student["semester"]),
-    )
+    try:
+        cursor = db.execute(
+            "INSERT INTO students (name, usn, branch, semester) VALUES (?, ?, ?, ?)",
+            (student["name"], student["usn"], student["branch"], student["semester"]),
+        )
+    except sqlite3.IntegrityError:
+        return fail("This USN is already in use; the same USN is not valid", 400)
     db.commit()
     return ok(row_to_dict(find_student(cursor.lastrowid)), 201)
 
@@ -152,12 +170,17 @@ def update_student(student_id):
     error = validate_student(student)
     if error:
         return fail(error, 400)
+    if usn_exists(student["usn"], excluded_id=student_id):
+        return fail("This USN is already in use; the same USN is not valid", 400)
 
     db = get_db()
-    db.execute(
-        "UPDATE students SET name = ?, usn = ?, branch = ?, semester = ? WHERE id = ?",
-        (student["name"], student["usn"], student["branch"], student["semester"], student_id),
-    )
+    try:
+        db.execute(
+            "UPDATE students SET name = ?, usn = ?, branch = ?, semester = ? WHERE id = ?",
+            (student["name"], student["usn"], student["branch"], student["semester"], student_id),
+        )
+    except sqlite3.IntegrityError:
+        return fail("This USN is already in use; the same USN is not valid", 400)
     db.commit()
     return ok(row_to_dict(find_student(student_id)))
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createStudent, deleteStudent, getStudents, updateStudent } from "./api/studentsApi.js";
 import StudentForm from "./components/StudentForm.jsx";
 import StudentTable from "./components/StudentTable.jsx";
@@ -10,25 +10,29 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editingStudent, setEditingStudent] = useState(null); // null = adding a new one
+  const latestRequest = useRef(0);
 
   // Ask the API for the students (filtered by branch if one is chosen).
-  async function loadStudents() {
+  async function loadStudents(selectedBranch = branch) {
+    const requestId = ++latestRequest.current;
     setLoading(true);
     setError("");
     try {
-      const data = await getStudents(branch);
+      const data = await getStudents(selectedBranch);
+      if (requestId !== latestRequest.current) return;
       setStudents(data);
     } catch (err) {
+      if (requestId !== latestRequest.current) return;
       setError(err.message);
       setStudents([]);
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }
 
   // Load when the page opens and every time the branch filter changes.
   useEffect(() => {
-    loadStudents();
+    loadStudents(branch);
   }, [branch]);
 
   // Called by the form. If this throws, the form shows the error message.
